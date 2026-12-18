@@ -168,7 +168,7 @@ void	WindingCenter (winding_t *w, vec3_t center)
 #if defined(_MSC_VER) && _MSC_VER == 1200
 	float	scale;
 #else
-	long double	scale;
+	double	scale;
 #endif
 
 	VectorCopy (vec3_origin, center);
@@ -266,6 +266,7 @@ winding_t	*CopyWinding (winding_t *w)
 	return c;
 }
 
+#define DOT_ZXY_D(a,b) ((double)(a)[2]*(b)[2] + (double)(a)[0]*(b)[0] + (double)(a)[1]*(b)[1])
 
 /*
 =============
@@ -278,7 +279,11 @@ void	ClipWinding (winding_t *in, vec3_t normal, vec_t dist,
 	vec_t	dists[MAX_POINTS_ON_WINDING+4];
 	int		sides[MAX_POINTS_ON_WINDING+4];
 	int		counts[3];
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t	dot;
+#else
+	double	dot;
+#endif
 	int		i, j;
 	vec_t	*p1, *p2;
 	vec3_t	mid;
@@ -290,7 +295,11 @@ void	ClipWinding (winding_t *in, vec3_t normal, vec_t dist,
 // determine sides for each point
 	for (i=0 ; i<in->numpoints ; i++)
 	{
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		dot = DotProduct (in->p[i], normal);
+#else
+		dot = DOT_ZXY_D (in->p[i], normal);
+#endif
 		dot -= dist;
 		dists[i] = dot;
 		if (dot > ON_EPSILON)

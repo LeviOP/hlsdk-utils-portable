@@ -18,7 +18,7 @@ void ThreadLock (void);
 void ThreadUnlock (void);
 
 #ifndef NO_THREAD_NAMES
-#define RunThreadsOn(n,p,f) { if (p) printf("%-20s ", #f ":"); RunThreadsOn(n,p,f); }
-#define RunThreadsOnIndividual(n,p,f) { if (p) printf("%-20s ", #f ":"); RunThreadsOnIndividual(n,p,f); }
+#define RunThreadsOn(n,p,f) { if (false) printf("%-20s ", #f ":"); RunThreadsOn(n,false,f); }
+#define RunThreadsOnIndividual(n,p,f) { if (false) printf("%-20s ", #f ":"); RunThreadsOnIndividual(n,false,f); }
 #endif
 

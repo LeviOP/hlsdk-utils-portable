@@ -64,7 +64,11 @@ double VectorLength(vec3_t v);
 void VectorMA (vec3_t va, double scale, vec3_t vb, vec3_t vc);
 
 void CrossProduct (vec3_t v1, vec3_t v2, vec3_t cross);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 vec_t VectorNormalize (vec3_t v);
+#else
+double VectorNormalize (vec3_t v);
+#endif
 void VectorInverse (vec3_t v);
 
 void ClearBounds (vec3_t mins, vec3_t maxs);

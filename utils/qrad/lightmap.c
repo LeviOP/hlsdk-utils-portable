@@ -21,6 +21,54 @@ edgeshare_t	edgeshare[MAX_MAP_EDGES];
 
 vec3_t	face_centroids[MAX_MAP_EDGES];
 
+static void format_float_str(float f, char *out)
+{
+    unsigned int bits = *(unsigned int *)&f;
+    unsigned int exp  = (bits >> 23) & 0xFF;
+    unsigned int mant = bits & 0x7FFFFF;
+    int sign = (bits >> 31) & 1;
+
+    if (exp == 0xFF)
+    {
+        if (mant == 0)
+            sprintf(out, "%sinf", sign ? "-" : "");
+        else
+            sprintf(out, "%snan", sign ? "-" : "");
+    }
+    else if (exp == 0 && mant == 0)
+    {
+        /* zero -- normalize sign display so -0 and 0 print the same way
+           across compilers; if you WANT to distinguish them, use "-0"/"0"
+           instead of always "0" below */
+        sprintf(out, "%s0", sign ? "-" : "");
+    }
+    else
+    {
+        sprintf(out, "%.9g", f);
+    }
+}
+
+static void print_vec3(const char *label, vec_t *v)
+{
+    char b0[64], b1[64], b2[64];
+    format_float_str(v[0], b0);
+    format_float_str(v[1], b1);
+    format_float_str(v[2], b2);
+    printf("    %s = [hex: %08X %08X %08X]\n",
+        label,
+        *(unsigned int *)&v[0], *(unsigned int *)&v[1], *(unsigned int *)&v[2]);
+    // printf("    %s = (%s, %s, %s) [hex: %08X %08X %08X]\n",
+    //     label, b0, b1, b2,
+    //     *(unsigned int *)&v[0], *(unsigned int *)&v[1], *(unsigned int *)&v[2]);
+}
+
+static void print_float(const char *label, float f)
+{
+    char buf[64];
+    format_float_str(f, buf);
+    printf("    %s = %s [hex: %08X]\n", label, buf, *(unsigned int *)&f);
+}
+
 #ifdef OBSOLETE_CODE
 
 int			facelinks[MAX_MAP_FACES];
@@ -45,6 +93,60 @@ void LinkPlaneFaces (void)
 }
 
 #endif
+
+static unsigned int fnv1a_bytes(const void *data, size_t len, unsigned int hash)
+{
+    const unsigned char *bytes = (const unsigned char *)data;
+    size_t i;
+    for (i = 0; i < len; i++)
+    {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static unsigned int hash_edgeshare(edgeshare_t *e, unsigned int hash)
+{
+    int i;
+
+    for (i = 0; i < 2; i++)
+    {
+        if (e->faces[i] != NULL)
+        {
+            /* dereference the shared dfaces[] pointer -- hash the actual
+               face data, not the address, since the same logical face
+               will sit at a different pointer value across separate runs */
+			int lightofs = e->faces[i]->lightofs;
+			e->faces[i]->lightofs = 0;
+            hash = fnv1a_bytes(e->faces[i], sizeof(dface_t), hash);
+			e->faces[i]->lightofs = lightofs;
+        }
+        else
+        {
+            unsigned int nullmarker = 0xFFFFFFFFu;
+            hash = fnv1a_bytes(&nullmarker, sizeof(nullmarker), hash);
+        }
+    }
+
+    hash = fnv1a_bytes(e->interface_normal, sizeof(e->interface_normal), hash);
+    hash = fnv1a_bytes(&e->coplanar, sizeof(e->coplanar), hash);
+
+    return hash;
+}
+
+static void hash_edgeshares()
+{
+    unsigned int hash = 2166136261u;
+    int i;
+
+    for (i = 0; i < numedges; i++)
+    {
+        hash = hash_edgeshare(&edgeshare[i], hash);
+    }
+
+    printf("edgeshares hash: 0x%08X\n", hash);
+}
 
 /*
 ============
@@ -100,6 +202,7 @@ void PairEdges (void)
 			}
 		}
 	}
+	hash_edgeshares();
 }
 
 /*
@@ -215,7 +318,11 @@ triedge_t	*FindEdge (triangulation_t *trian, int p0, int p1)
 	VectorSubtract (trian->points[p1]->origin, trian->points[p0]->origin, v1);
 	VectorNormalize (v1);
 	CrossProduct (v1, trian->plane->normal, normal);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	dist = DotProduct (trian->points[p0]->origin, normal);
+#else
+	dist = DOT_ZYX (trian->points[p0]->origin, normal);
+#endif
 
 	e = &trian->edges[trian->numedges];
 	e->p0 = p0;
@@ -261,7 +368,12 @@ void TriEdge_r (triangulation_t *trian, triedge_t *e)
 	int		i, bestp;
 	vec3_t	v1, v2;
 	vec_t	*p0, *p1, *p;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t	best, ang;
+#else
+	vec_t	best;
+	double	ang;
+#endif
 	triangle_t	*nt;
 
 	if (e->tri)
@@ -275,7 +387,11 @@ void TriEdge_r (triangulation_t *trian, triedge_t *e)
 	{
 		p = trian->points[i]->origin;
 		// a 0 dist will form a degenerate triangle
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		if (DotProduct(p, e->normal) - e->dist < 0)
+#else
+		if (DOT_ZXY(p, e->normal) - e->dist < 0)
+#endif
 			continue;	// behind edge
 		VectorSubtract (p0, p, v1);
 		VectorSubtract (p1, p, v2);
@@ -283,7 +399,11 @@ void TriEdge_r (triangulation_t *trian, triedge_t *e)
 			continue;
 		if (!VectorNormalize (v2))
 			continue;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		ang = DotProduct (v1, v2);
+#else
+		ang = DOT_ZYX_D (v1, v2);
+#endif
 		if (ang < best)
 		{
 			best = ang;
@@ -311,7 +431,12 @@ TriangulatePoints
 */
 void TriangulatePoints (triangulation_t *trian)
 {
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t	d, bestd;
+#else
+	double	d;
+	vec_t	bestd;
+#endif
 	vec3_t	v1;
 	int		bp1, bp2, i, j;
 	vec_t	*p1, *p2;
@@ -329,7 +454,11 @@ void TriangulatePoints (triangulation_t *trian)
 		{
 			p2 = trian->points[j]->origin;
 			VectorSubtract (p2, p1, v1);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			d = (float)VectorLength (v1);
+#else
+			d = VectorLength (v1);
+#endif
 			if (d < bestd)
 			{
 				bestd = d;
@@ -382,11 +511,20 @@ void LerpTriangle (triangulation_t *trian, triangle_t *t, vec3_t point, vec3_t r
 	VectorSubtract( p2->totallight, base, d1 );
 	VectorSubtract( p3->totallight, base, d2 );
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	x = DotProduct (point, t->edges[0]->normal) - t->edges[0]->dist;
 	y = DotProduct (point, t->edges[2]->normal) - t->edges[2]->dist;
+#else
+	x = DOT_ZXY (point, t->edges[0]->normal) - t->edges[0]->dist;
+	y = DOT_ZYX (point, t->edges[2]->normal) - t->edges[2]->dist;
+#endif
 
 	x1 = 0;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	y1 = DotProduct (p2->origin, t->edges[2]->normal) - t->edges[2]->dist;
+#else
+	y1 = DOT_ZYX (p2->origin, t->edges[2]->normal) - t->edges[2]->dist;
+#endif
 
 	x2 = DotProduct (p3->origin, t->edges[0]->normal) - t->edges[0]->dist;
 	y2 = 0;
@@ -439,9 +577,19 @@ void SampleTriangulation (vec3_t point, triangulation_t *trian, triangle_t **las
 {
 	triangle_t	*t;
 	triedge_t	*e;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t		d, best;
+#else
+	double		d;
+	vec_t		best;
+#endif
 	patch_t		*p0, *p1;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec3_t		v1, v2;
+#else
+	vec3_t		v1;
+	double		v2[3];
+#endif
 	int			i, j;
 
 	if (trian->numpoints == 0)
@@ -487,7 +635,11 @@ void SampleTriangulation (vec3_t point, triangulation_t *trian, triangle_t **las
 		if (e->tri)
 			continue;		// not an exterior edge
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		d = DotProduct (point, e->normal) - e->dist;
+#else
+		d = DOT_ZYX (point, e->normal) - e->dist;
+#endif
 		if (d < 0)
 			continue;	// not in front of edge
 
@@ -497,9 +649,16 @@ void SampleTriangulation (vec3_t point, triangulation_t *trian, triangle_t **las
 		VectorSubtract (p1->origin, p0->origin, v1);
 		VectorNormalize (v1);
 		VectorSubtract (point, p0->origin, v2);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		d = DotProduct (v2, v1);
+#else
+		d = DOT_ZYX_D (v2, v1);
+#endif
 		if (d < 0)
 			continue;
+#if !(defined(_MSC_VER) && _MSC_VER <= 1200)
+		d = (float)d;	// MSVC stores d as float here
+#endif
 		if (d > 1)
 			continue;
 
@@ -516,7 +675,11 @@ void SampleTriangulation (vec3_t point, triangulation_t *trian, triangle_t **las
 	{
 		p0 = trian->points[j];
 		VectorSubtract (point, p0->origin, v1);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		d = (float)VectorLength (v1);
+#else
+		d = VectorLength (v1);
+#endif
 		if (d < best)
 		{
 			best = d;
@@ -638,7 +801,12 @@ void CalcFaceVectors (lightinfo_t *l)
 	int			i, j;
 	vec3_t	texnormal;
 	vec_t	distscale;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t	dist, len;
+#else
+	double	dist;
+	vec_t	len;
+#endif
 
 	tex = &texinfo[l->face->texinfo];
 	
@@ -658,7 +826,11 @@ void CalcFaceVectors (lightinfo_t *l)
 	VectorNormalize (texnormal);
 
 // flip it towards plane normal
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	distscale = DotProduct (texnormal, l->facenormal);
+#else
+	distscale = DOT_ZXY (texnormal, l->facenormal);
+#endif
 	if (!distscale)
 		Error ("Texture axis perpendicular to face");
 	if (distscale < 0)
@@ -674,7 +846,11 @@ void CalcFaceVectors (lightinfo_t *l)
 	for (i=0 ; i<2 ; i++)
 	{
 		len = (float)VectorLength (l->worldtotex[i]);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		dist = DotProduct (l->worldtotex[i], l->facenormal);
+#else
+		dist = DOT_ZYX_D (l->worldtotex[i], l->facenormal);
+#endif
 		dist *= distscale;
 		VectorMA (l->worldtotex[i], -dist, texnormal, l->textoworld[i]);
 		VectorScale (l->textoworld[i], (1/len)*(1/len), l->textoworld[i]);
@@ -686,7 +862,11 @@ void CalcFaceVectors (lightinfo_t *l)
 		l->texorg[i] = -tex->vecs[0][3]* l->textoworld[0][i] - tex->vecs[1][3] * l->textoworld[1][i];
 
 // project back to the face plane
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	dist = DotProduct (l->texorg, l->facenormal) - l->facedist - 1;
+#else
+	dist = DOT_ZYX_D (l->texorg, l->facenormal) - l->facedist - 1;
+#endif
 	dist *= distscale;
 	VectorMA (l->texorg, -dist, texnormal, l->texorg);
 	
@@ -715,7 +895,11 @@ void CalcPoints (lightinfo_t *l)
 	midt = (l->exactmaxs[1] + l->exactmins[1])/2;
 
 	for (j=0 ; j<3 ; j++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		l->facemid[j] = l->texorg[j] + l->textoworld[0][j]*mids + l->textoworld[1][j]*midt;
+#else
+		l->facemid[j] = l->textoworld[0][j]*mids + l->textoworld[1][j]*midt + l->texorg[j];
+#endif
 
 	h = l->texsize[1]+1;
 	w = l->texsize[0]+1;
@@ -743,8 +927,13 @@ void CalcPoints (lightinfo_t *l)
 				dleaf_t		*luxelleaf;
 
 				for (j=0 ; j<3 ; j++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					surf[j] = l->texorg[j] + l->textoworld[0][j]*us
 					+ l->textoworld[1][j]*ut;
+#else
+					surf[j] = l->textoworld[0][j]*us
+					+ l->textoworld[1][j]*ut + l->texorg[j];
+#endif
 				VectorAdd (surf, origin, surf);
 
 				luxelleaf = PointInLeaf(surf);
@@ -835,6 +1024,68 @@ entity_t *FindTargetEntity (char *target)
 	return NULL;
 }
 
+static unsigned int hash_directlight(directlight_t *dl, unsigned int hash, int leafnum, int index, int verbose)
+{
+	if (verbose) {
+		printf("directlight[leaf=%d][%d] {\n", leafnum, index);
+
+		printf("    type = %d\n", (int)dl->type);
+		printf("    style = %d\n", dl->style);
+	}
+    hash = fnv1a_bytes(&dl->type,  sizeof(dl->type),  hash);
+    hash = fnv1a_bytes(&dl->style, sizeof(dl->style), hash);
+
+	if (verbose) {
+		print_vec3("origin",    dl->origin);
+		print_vec3("intensity", dl->intensity);
+		print_vec3("normal",    dl->normal);
+	}
+    hash = fnv1a_bytes(dl->origin,    sizeof(dl->origin),    hash);
+    hash = fnv1a_bytes(dl->intensity, sizeof(dl->intensity), hash);
+    hash = fnv1a_bytes(dl->normal,    sizeof(dl->normal),    hash);
+
+	if (verbose) {
+		print_float("stopdot",  dl->stopdot);
+		print_float("stopdot2", dl->stopdot2);
+	}
+    hash = fnv1a_bytes(&dl->stopdot,  sizeof(dl->stopdot),  hash);
+    hash = fnv1a_bytes(&dl->stopdot2, sizeof(dl->stopdot2), hash);
+
+    if (verbose) printf("  }\n");
+
+    return hash;
+}
+
+static void hash_directlights(int verbose)
+{
+    unsigned int hash = 2166136261u;
+    int leafnum;
+    int count = 0;
+    directlight_t *dl;
+
+    if (verbose) printf("=== directlights ===\n");
+
+    for (leafnum = 0; leafnum < MAX_MAP_LEAFS; leafnum++)
+    {
+        for (dl = directlights[leafnum]; dl != NULL; dl = dl->next)
+        {
+            hash = fnv1a_bytes(&leafnum, sizeof(leafnum), hash);
+            hash = hash_directlight(dl, hash, leafnum, count, verbose);
+            count++;
+        }
+    }
+
+    printf("directlights count: %d (numdlights=%d), hash: 0x%08X\n", count, numdlights, hash);
+}
+
+#if defined(_MSC_VER) && _MSC_VER <= 1200
+    typedef unsigned __int64 u64_t;
+    #define U64_FMT "%016I64X"
+#else
+    typedef unsigned long long u64_t;
+    #define U64_FMT "%016llX"
+#endif
+
 /*
 =============
 CreateDirectLights
@@ -878,7 +1129,11 @@ void CreateDirectLights (void)
 			VectorCopy (p->normal, dl->normal);
 			VectorCopy( p->totallight, dl->intensity );
 			VectorScale( dl->intensity, p->area, dl->intensity );
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			VectorScale( dl->intensity, DIRECT_SCALE, dl->intensity );
+#else
+			VectorScale( dl->intensity, (float)DIRECT_SCALE, dl->intensity );
+#endif
 			}
 
 		VectorFill( p->totallight, 0 );		// all sent now  // BUGBUG for progressive refinement runs
@@ -891,7 +1146,11 @@ void CreateDirectLights (void)
 	{
 		char *pLight;
 		double r, g, b, scaler;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		float	l1;
+#else
+		double	l1;
+#endif
 		int argCnt;
 
 		e = &entities[i];
@@ -932,9 +1191,15 @@ void CreateDirectLights (void)
 			if ( argCnt == 4 )
 			{
 				// Scale the normalized 0-255 R,G,B values by the intensity scaler
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 				dl->intensity[0] = dl->intensity[0] / 255 * (float)scaler;
 				dl->intensity[1] = dl->intensity[1] / 255 * (float)scaler;
 				dl->intensity[2] = dl->intensity[2] / 255 * (float)scaler;
+#else
+				dl->intensity[0] = (vec_t)(scaler * dl->intensity[0] * (float)(1.0f/255.0f));
+				dl->intensity[1] = (vec_t)(scaler * dl->intensity[1] * (float)(1.0f/255.0f));
+				dl->intensity[2] = (vec_t)(scaler * dl->intensity[2] * (float)(1.0f/255.0f));
+#endif
 			}
 		}
 		else
@@ -959,8 +1224,14 @@ void CreateDirectLights (void)
 				dl->stopdot2 = dl->stopdot;
 			if (dl->stopdot2 < dl->stopdot)
 				dl->stopdot2 = dl->stopdot;
+
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			dl->stopdot2 = (float)cos(dl->stopdot2/180*Q_PI);
 			dl->stopdot = (float)cos(dl->stopdot/180*Q_PI);
+#else
+			dl->stopdot2 = (float)cos(dl->stopdot2*(float)(1.0f/180)*Q_PI);
+			dl->stopdot = (float)cos(dl->stopdot*(float)(1.0f/180)*Q_PI);
+#endif
 
 			if (target[0])
 			{	// point towards target
@@ -999,9 +1270,15 @@ void CreateDirectLights (void)
 						angle = vAngles[1];
 					}
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					dl->normal[2] = 0;
 					dl->normal[0] = (float)cos (angle/180*Q_PI);
 					dl->normal[1] = (float)sin (angle/180*Q_PI);
+#else
+					dl->normal[2] = 0;
+					dl->normal[0] = (float)cos (angle*(float)(1.0f/180)*Q_PI);
+					dl->normal[1] = (float)sin (angle*(float)(1.0f/180)*Q_PI);
+#endif
 				}
 
 				angle = FloatForKey (e, "pitch");
@@ -1011,9 +1288,16 @@ void CreateDirectLights (void)
 					angle = vAngles[0];
 				}
 
+
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 				dl->normal[2] = (float)sin(angle/180*Q_PI);
 				dl->normal[0] *= (float)cos(angle/180*Q_PI);
 				dl->normal[1] *= (float)cos(angle/180*Q_PI);
+#else
+				dl->normal[2] = sin(angle*(float)(1.0f/180)*Q_PI);
+				dl->normal[0] *= cos(angle*(float)(1.0f/180)*Q_PI);
+				dl->normal[1] *= cos(angle*(float)(1.0f/180)*Q_PI);
+#endif
 			}
 			if (FloatForKey( e, "_sky" ) || !strcmp(name, "light_environment")) 
 			{
@@ -1031,17 +1315,20 @@ void CreateDirectLights (void)
 		if (dl->type != emit_skylight)
 		{
 			l1 = max( dl->intensity[0], max( dl->intensity[1], dl->intensity[2] ) );
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			l1 = l1 * l1 / 10;
+#else
+			l1 = l1 * l1 * (float)0.1f;
+#endif
 
 			dl->intensity[0] *= l1;
 			dl->intensity[1] *= l1;
 			dl->intensity[2] *= l1;
 		}
-
-
 	}
 
 	qprintf ("%i direct lights\n", numdlights);
+	hash_directlights(false);
 }
 
 /*
@@ -1085,9 +1372,18 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 	directlight_t	*l;
 	vec3_t			add;
 	vec3_t			delta;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	float			dot, dot2;
+#else
+	float			dot;
+	double			dot2;
+#endif
 	float			dist;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	float			ratio;
+#else
+	double			ratio;
+#endif
 	int				style_index;
 	directlight_t	*sky_used = NULL;
 
@@ -1106,23 +1402,41 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 					sky_used = l;
 
 					// make sure the angle is okay
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					dot = -DotProduct( normal, l->normal );
+#else
+					dot = -DOT_ZYX( normal, l->normal );
+#endif
 					if (dot <= ON_EPSILON/10)
 						continue;
 
 					// search back to see if we can hit a sky brush
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					VectorScale( l->normal, -10000, delta );
 					VectorAdd( pos, delta, delta );
+#else
+					delta[0] = (float)(l->normal[0] * -10000) + pos[0];
+					delta[1] = (float)(l->normal[1] * -10000) + pos[1];
+					delta[2] = l->normal[2] * -10000 + pos[2];
+#endif
 					if (TestLine_r (0, pos, delta) != CONTENTS_SKY)
 						continue;	// occluded
 					
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					VectorScale(l->intensity, dot, add);
+#else
+					SCALE3(l->intensity, dot, add);
+#endif
 				}
 				else
 				{
 					VectorSubtract (l->origin, pos, delta);
 					dist = VectorNormalize (delta);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					dot = DotProduct (delta, normal);
+#else
+					dot = DOT_ZYX (delta, normal);
+#endif
 					if (dot <= ON_EPSILON/10)
 						continue;	// behind sample surface
 
@@ -1133,25 +1447,45 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 					{
 						case emit_point:
 							ratio = dot / (dist * dist);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 							VectorScale(l->intensity, ratio, add);
+#else
+							SCALE3(l->intensity, ratio, add);
+#endif
 							break;
 
 						case emit_surface:
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 							dot2 = -DotProduct (delta, l->normal);
+#else
+							dot2 = -DOT_ZYX (delta, l->normal);
+#endif
 							if (dot2 <= ON_EPSILON/10)
 								continue; // behind light surface
 							ratio = dot * dot2 / (dist * dist);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 							VectorScale(l->intensity, ratio, add);
+#else
+							SCALE3(l->intensity, ratio, add);
+#endif
 							break;
 
 						case emit_spotlight:
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 							dot2 = -DotProduct (delta, l->normal);
+#else
+							dot2 = (float)(-DOT_ZYX (delta, l->normal));
+#endif
 							if (dot2 <= l->stopdot2)
 								continue; // outside light cone
 							ratio = dot * dot2 / (dist * dist);
 							if (dot2 <= l->stopdot)
 								ratio *= (dot2 - l->stopdot2) / (l->stopdot - l->stopdot2);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 							VectorScale(l->intensity, ratio, add);
+#else
+							SCALE3(l->intensity, ratio, add);
+#endif
 							break;
 						default:
 							Error ("Bad l->type");
@@ -1189,13 +1523,23 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 		int j;
 		vec3_t sky_intensity;
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		VectorScale( sky_used->intensity, indirect_sun / (NUMVERTEXNORMALS * 2), sky_intensity );
+#else
+		SCALE3( sky_used->intensity,
+			indirect_sun * (double)(1.0 / (NUMVERTEXNORMALS * 2)),
+			sky_intensity );
+#endif
 
 		total[0] = total[1] = total[2] = 0.0;
 		for (j = 0; j < NUMVERTEXNORMALS; j++)
 		{
 			// make sure the angle is okay
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			dot = -DotProduct( normal, r_avertexnormals[j] );
+#else
+			dot = -DOT_ZXY( normal, r_avertexnormals[j] );
+#endif
 			if (dot <= ON_EPSILON/10)
 				continue;
 
@@ -1205,8 +1549,14 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 			if (TestLine_r (0, pos, delta) != CONTENTS_SKY)
 				continue;	// occluded
 			
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			VectorScale(sky_intensity, dot, add);
 			VectorAdd(total, add, total);
+#else
+			total[0] += sky_intensity[0] * dot;
+			total[1] += (float)(sky_intensity[1] * dot);
+			total[2] += (float)(sky_intensity[2] * dot);
+#endif
 		}
 		if( VectorMaximum( total ) > 0 )
 		{
@@ -1327,6 +1677,7 @@ GetPhongNormal( int facenum, vec3_t spot, vec3_t phongnormal )
 
 
 			// Build vectors from the middle of the face to the edge vertexes and the sample pos.
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			VectorSubtract( p1, face_centroids[facenum], v1 );
 			VectorSubtract( p2, face_centroids[facenum], v2 );
 			VectorSubtract( spot, face_centroids[facenum], vspot );
@@ -1363,10 +1714,131 @@ GetPhongNormal( int facenum, vec3_t spot, vec3_t phongnormal )
 				break;
 
 			}
+#else
+			{
+				double	v1x[3], v2x[3];
+				double	aax, d1x;
+				float	vsp[3];
+				float	d2x;
+				int k;
+
+				for (k=0 ; k<3 ; k++)
+				{
+					v1x[k] = (double)p1[k] - face_centroids[facenum][k];
+					v2x[k] = (double)p2[k] - face_centroids[facenum][k];
+					vsp[k] = spot[k] - face_centroids[facenum][k];
+				}
+				bb = DOT_ZYX( v2x, v2x );
+				ab = DOT_ZYX( v2x, v1x );
+				d2x = DOT_ZYX( vsp, v2x );
+				d1x = DOT_ZYX( vsp, v1x );
+				aax = DOT_ZYX( v1x, v1x );
+				a1 = (d1x * bb - d2x * ab) / (aax * bb - (double)ab * ab);
+				a2 = (d2x - (double)a1 * ab) / bb;
+
+				if ( a1 >= 0.0 && a2 >= 0.0)
+				{
+					double	w, tx;
+					float	ty, tz;
+
+					VectorAdd( es->interface_normal, es1->interface_normal, n1 );
+					if ( VectorCompare( n1, vec3_origin ) )
+						VectorCopy( facenormal, n1 );
+					VectorNormalize(n1);
+
+					VectorAdd( es->interface_normal, es2->interface_normal, n2 );
+					if ( VectorCompare( n2, vec3_origin ) )
+						VectorCopy( facenormal, n2 );
+					VectorNormalize(n2);
+
+					w = 1.0 - a1 - a2;
+					tx = (double)n1[0] * a1;
+					ty = n1[1] * a1;
+					tz = n1[2] * a1;
+					phongnormal[0] = facenormal[0] * w + tx;
+					phongnormal[1] = facenormal[1] * w + ty;
+					phongnormal[2] = facenormal[2] * w + tz;
+
+					tx = (double)n2[0] * a2;
+					ty = n2[1] * a2;
+					tz = n2[2] * a2;
+					phongnormal[0] = phongnormal[0] + tx;
+					phongnormal[1] = phongnormal[1] + ty;
+					phongnormal[2] = phongnormal[2] + tz;
+					VectorNormalize( phongnormal );
+					break;
+				}
+			}
+#endif
 		}
 	}
 }
 
+static unsigned int hash_facelight(facelight_t *fl, unsigned int hash, int index, int verbose)
+{
+    int style;
+
+    if (verbose) {
+        printf("facelight[%d] {\n", index);
+        printf("    numsamples = %d\n", fl->numsamples);
+    }
+
+    hash = fnv1a_bytes(&fl->numsamples, sizeof(fl->numsamples), hash);
+
+    for (style = 0; style < MAXLIGHTMAPS; style++)
+    {
+        if (fl->samples[style] != NULL)
+        {
+            int i;
+
+            if (verbose) printf("    samples[%d] {\n", style);
+
+            for (i = 0; i < fl->numsamples; i++)
+            {
+                sample_t *s = &fl->samples[style][i];
+
+                if (verbose) {
+                    printf("        sample[%d] {\n", i);
+                    print_vec3("pos", s->pos);
+                    print_vec3("light", s->light);
+                    printf("        }\n");
+                }
+
+                hash = fnv1a_bytes(s->pos,   sizeof(s->pos),   hash);
+                hash = fnv1a_bytes(s->light, sizeof(s->light), hash);
+            }
+
+            if (verbose) printf("    }\n");
+        }
+        else
+        {
+            unsigned int nullmarker = 0xFFFFFFFFu;
+
+            if (verbose) printf("    samples[%d] = NULL\n", style);
+
+            hash = fnv1a_bytes(&nullmarker, sizeof(nullmarker), hash);
+        }
+    }
+
+    if (verbose) printf("}\n");
+
+    return hash;
+}
+
+void hash_facelights(int verbose)
+{
+    unsigned int hash = 2166136261u;
+    int i;
+
+    if (verbose) printf("=== facelights ===\n");
+
+    for (i = 0; i < 1000; i++)
+    {
+        hash = hash_facelight(&facelight[i], hash, i, verbose);
+    }
+
+    printf("facelights count: %d, hash: 0x%08X\n", numfaces, hash);
+}
 
 /*
 =============
@@ -1483,17 +1955,38 @@ void BuildFacelights (int facenum)
 						for( j = 0; j < MAXLIGHTMAPS; j++)
 							VectorFill( subsampled[j], 0 );
 						// Calculate the point one third of the way toward the "subsample point"
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 						VectorCopy( l.surfpt[i], pos );
 						VectorAdd( pos, l.surfpt[i], pos );
 						VectorAdd( pos, l.surfpt[subsample], pos );
 						VectorScale( pos, 1.0/3.0, pos );
+#else
+						{
+							double x = (double)l.surfpt[i][0] + l.surfpt[i][0] + l.surfpt[subsample][0];
+							pos[1] = l.surfpt[i][1] + l.surfpt[i][1] + l.surfpt[subsample][1];
+							pos[2] = l.surfpt[i][2] + l.surfpt[i][2] + l.surfpt[subsample][2];
+							pos[0] = (float)(x * (double)(1.0/3.0));
+							pos[1] = (float)(pos[1] * (double)(1.0/3.0));
+							pos[2] = (float)(pos[2] * (double)(1.0/3.0));
+						}
+#endif
 
 						GetPhongNormal( facenum, pos, pointnormal );
 						GatherSampleLight( pos, pvs, pointnormal, subsampled, f->styles );
 						for( j = 0; j < MAXLIGHTMAPS && (f->styles[j] != 255); j++)
 							{
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 							VectorScale( subsampled[j], weighting[s+1][t+1], subsampled[j] );
 							VectorAdd( sampled[j], subsampled[j], sampled[j] );
+#else
+							double p2 = (double)weighting[s+1][t+1] * subsampled[j][2];
+							subsampled[j][0] = weighting[s+1][t+1] * subsampled[j][0];
+							subsampled[j][1] = weighting[s+1][t+1] * subsampled[j][1];
+							subsampled[j][2] = (float)p2;
+							sampled[j][0] = sampled[j][0] + subsampled[j][0];
+							sampled[j][1] = sampled[j][1] + subsampled[j][1];
+							sampled[j][2] = (float)(p2 + sampled[j][2]);
+#endif
 							}
 						subsamples += weighting[s+1][t+1];
 					}
@@ -1526,9 +2019,22 @@ void BuildFacelights (int facenum)
 			if (patch->samples)
 			{ 
 				vec3_t v;		// BUGBUG: Use a weighted average instead?
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 				VectorScale( patch->samplelight, (1.0f/patch->samples), v );
 				VectorAdd( patch->totallight, v, patch->totallight );
 				VectorAdd( patch->directlight, v, patch->directlight );
+#else
+				double scale = 1.0f/patch->samples;
+				double vz = patch->samplelight[2] * scale;
+				v[0] = patch->samplelight[0] * scale;
+				v[1] = patch->samplelight[1] * scale;
+				patch->totallight[0] += v[0];
+				patch->totallight[1] += v[1];
+				patch->totallight[2] += vz;
+				patch->directlight[0] += v[0];
+				patch->directlight[1] += v[1];
+				patch->directlight[2] += vz;
+#endif
 			}
 		}
 	}
@@ -1616,6 +2122,39 @@ for( facenum = 0; facenum < numfaces; facenum++ )
 	f->lightofs = lightdatasize;
 	lightdatasize += fl->numsamples * 3 * lightstyles;
 	}
+}
+
+void hash_dfaces(int verbose)
+{
+    unsigned int hash = 2166136261u;
+    int i;
+
+    for (i = 0; i < numfaces; i++)
+    {
+        if (verbose) printf("  face[%d] lightofs=%d styles=%d,%d,%d,%d\n", i,
+            dfaces[i].lightofs, dfaces[i].styles[0], dfaces[i].styles[1],
+            dfaces[i].styles[2], dfaces[i].styles[3]);
+        hash = fnv1a_bytes(&dfaces[i], sizeof(dface_t), hash);
+    }
+    hash = fnv1a_bytes(&lightdatasize, sizeof(lightdatasize), hash);
+    printf("dfaces hash: 0x%08X (lightdatasize %d)\n", hash, lightdatasize);
+}
+
+void hash_lightdata(int verbose)
+{
+    unsigned int hash = 2166136261u;
+    int i, j, n;
+
+    if (verbose)
+        for (i = 0; i < lightdatasize; i += 16)
+        {
+            n = lightdatasize - i < 16 ? lightdatasize - i : 16;
+            printf("%08X:", i);
+            for (j = 0; j < n; j++) printf(" %02X", dlightdata[i + j]);
+            printf("\n");
+        }
+    hash = fnv1a_bytes(dlightdata, lightdatasize, hash);
+    printf("lightdata hash: 0x%08X\n", hash);
 }
 
 /*

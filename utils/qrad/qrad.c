@@ -466,6 +466,216 @@ entity_t *EntityForModel (int modnum)
 	return &entities[0];
 }
 
+static unsigned int fnv1a_bytes(const void *data, size_t len, unsigned int hash)
+{
+    const unsigned char *bytes = (const unsigned char *)data;
+    size_t i;
+    for (i = 0; i < len; i++)
+    {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static void format_float_str(float f, char *out)
+{
+    unsigned int bits = *(unsigned int *)&f;
+    unsigned int exp  = (bits >> 23) & 0xFF;
+    unsigned int mant = bits & 0x7FFFFF;
+    int sign = (bits >> 31) & 1;
+
+    if (exp == 0xFF)
+    {
+        if (mant == 0)
+            sprintf(out, "%sinf", sign ? "-" : "");
+        else
+            sprintf(out, "%snan", sign ? "-" : "");
+    }
+    else if (exp == 0 && mant == 0)
+    {
+        /* zero -- normalize sign display so -0 and 0 print the same way
+           across compilers; if you WANT to distinguish them, use "-0"/"0"
+           instead of always "0" below */
+        sprintf(out, "%s0", sign ? "-" : "");
+    }
+    else
+    {
+        sprintf(out, "%.9g", f);
+    }
+}
+
+static void print_vec3(const char *label, vec_t *v)
+{
+    char b0[64], b1[64], b2[64];
+    format_float_str(v[0], b0);
+    format_float_str(v[1], b1);
+    format_float_str(v[2], b2);
+    printf("    %s = [hex: %08X %08X %08X]\n",
+        label,
+        *(unsigned int *)&v[0], *(unsigned int *)&v[1], *(unsigned int *)&v[2]);
+    // printf("    %s = (%s, %s, %s) [hex: %08X %08X %08X]\n",
+    //     label, b0, b1, b2,
+    //     *(unsigned int *)&v[0], *(unsigned int *)&v[1], *(unsigned int *)&v[2]);
+}
+
+static void print_float(const char *label, float f)
+{
+    char buf[64];
+    format_float_str(f, buf);
+    printf("    %s = %s [hex: %08X]\n", label, buf, *(unsigned int *)&f);
+}
+
+static unsigned int hash_winding(winding_t *w, unsigned int hash, int index, int verbose)
+{
+    if (w == NULL)
+    {
+        unsigned int nullmarker = 0xFFFFFFFFu;
+        if (verbose) printf("    winding = NULL\n");
+        return fnv1a_bytes(&nullmarker, sizeof(nullmarker), hash);
+    }
+
+    if (verbose) printf("    winding.numpoints = %d\n", w->numpoints);
+    {
+        int i;
+        for (i = 0; i < w->numpoints; i++)
+        {
+            if (verbose)
+            {
+                char label[32];
+                sprintf(label, "winding.p[%d]", i);
+                print_vec3(label, w->p[i]);
+            }
+        }
+    }
+
+    hash = fnv1a_bytes(&w->numpoints, sizeof(w->numpoints), hash);
+    hash = fnv1a_bytes(w->p, sizeof(vec3_t) * w->numpoints, hash);
+    return hash;
+}
+
+static unsigned int hash_patch(patch_t *p, unsigned int hash, int index, int verbose)
+{
+    int i;
+
+    if (verbose) printf("  patch[%d] {\n", index);
+
+    hash = hash_winding(p->winding, hash, index, verbose);
+
+    if (verbose)
+    {
+        print_vec3("mins", p->mins);
+        print_vec3("maxs", p->maxs);
+        print_vec3("face_mins", p->face_mins);
+        print_vec3("face_maxs", p->face_maxs);
+    }
+    hash = fnv1a_bytes(p->mins,      sizeof(p->mins),      hash);
+    hash = fnv1a_bytes(p->maxs,      sizeof(p->maxs),      hash);
+    hash = fnv1a_bytes(p->face_mins, sizeof(p->face_mins), hash);
+    hash = fnv1a_bytes(p->face_maxs, sizeof(p->face_maxs), hash);
+
+    if (verbose) printf("    numtransfers = %d\n", p->numtransfers);
+    hash = fnv1a_bytes(&p->numtransfers, sizeof(p->numtransfers), hash);
+
+    if (p->transfers != NULL && p->numtransfers > 0)
+    {
+        if (verbose)
+        {
+            unsigned int th = fnv1a_bytes(p->transfers, sizeof(transfer_t) * p->numtransfers, 2166136261u);
+            unsigned int tsum = 0;
+            for (i = 0; i < p->numtransfers; i++)
+                tsum += p->transfers[i].transfer;
+            printf("    transfers: n=%d hash=0x%08X sum=%u\n", p->numtransfers, th, tsum);
+        }
+        hash = fnv1a_bytes(p->transfers, sizeof(transfer_t) * p->numtransfers, hash);
+    }
+
+    if (verbose)
+    {
+        print_vec3("origin", p->origin);
+        print_vec3("normal", p->normal);
+    }
+    hash = fnv1a_bytes(p->origin, sizeof(p->origin), hash);
+    hash = fnv1a_bytes(p->normal, sizeof(p->normal), hash);
+
+    if (p->plane != NULL)
+    {
+        if (verbose)
+        {
+            char bx[64], by[64], bz[64], bd[64];
+            format_float_str(p->plane->normal[0], bx);
+            format_float_str(p->plane->normal[1], by);
+            format_float_str(p->plane->normal[2], bz);
+            format_float_str(p->plane->dist, bd);
+            printf("    plane->normal = (%s, %s, %s), dist = %s, type = %d\n",
+                bx, by, bz, bd, p->plane->type);
+        }
+        hash = fnv1a_bytes(p->plane, sizeof(dplane_t), hash);
+    }
+    else if (verbose)
+    {
+        printf("    plane = NULL\n");
+    }
+
+    if (verbose)
+    {
+        print_float("chop", p->chop);
+        printf("    scale = (%.9g, %.9g) [hex: %08X %08X]\n",
+            p->scale[0], p->scale[1],
+            *(unsigned int *)&p->scale[0], *(unsigned int *)&p->scale[1]);
+        printf("    sky = %d\n", (int)p->sky);
+    }
+    hash = fnv1a_bytes(&p->chop,  sizeof(p->chop),  hash);
+    hash = fnv1a_bytes(p->scale,  sizeof(p->scale), hash);
+    hash = fnv1a_bytes(&p->sky,   sizeof(p->sky),   hash);
+
+    if (verbose)
+    {
+        print_vec3("totallight",  p->totallight);
+        print_vec3("baselight",   p->baselight);
+        print_vec3("directlight", p->directlight);
+    }
+    hash = fnv1a_bytes(p->totallight,  sizeof(p->totallight),  hash);
+    hash = fnv1a_bytes(p->baselight,   sizeof(p->baselight),   hash);
+    hash = fnv1a_bytes(p->directlight, sizeof(p->directlight), hash);
+
+    if (verbose) print_float("area", p->area);
+    hash = fnv1a_bytes(&p->area, sizeof(p->area), hash);
+
+    if (verbose)
+    {
+        print_vec3("reflectivity", p->reflectivity);
+        print_vec3("samplelight",  p->samplelight);
+    }
+    hash = fnv1a_bytes(p->reflectivity, sizeof(p->reflectivity), hash);
+    hash = fnv1a_bytes(p->samplelight,  sizeof(p->samplelight),  hash);
+
+    if (verbose)
+    {
+        printf("    samples = %d\n", p->samples);
+        printf("    faceNumber = %d\n", p->faceNumber);
+    }
+    hash = fnv1a_bytes(&p->samples,    sizeof(p->samples),    hash);
+    hash = fnv1a_bytes(&p->faceNumber, sizeof(p->faceNumber), hash);
+
+    if (verbose) printf("  }\n");
+
+    return hash;
+}
+
+static void hash_patches(int verbose)
+{
+    unsigned int hash = 2166136261u;
+    unsigned int i;
+
+    for (i = 0; i < num_patches; i++)
+    {
+        hash = hash_patch(&patches[i], hash, i, verbose);
+    }
+
+    printf("patches hash: 0x%08X\n", hash);
+}
+
 /*
 =============
 MakePatches
@@ -691,11 +901,23 @@ void MakeScales (int threadnum)
 	int		i;
 	unsigned j;
 	vec3_t	delta;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t	dist, scale;
+#else
+	double	dist, scale;
+#endif
 	int		count;
 	float	trans;
+#if !(defined(_MSC_VER) && _MSC_VER <= 1200)
+	double trans16;
+#endif
 	patch_t		*patch, *patch2;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	float		total, send;
+#else
+	float		total;
+	double		send;
+#endif
 	dplane_t	plane;
 	vec3_t		origin;
 	vec_t		area;
@@ -703,11 +925,13 @@ void MakeScales (int threadnum)
 
 	count = 0;
 
-	while (1)
+	// while (1)
+	// {
+	// 	i = GetThreadWork ();
+	// 	if (i == -1)
+	// 		break;
+	i = threadnum;
 	{
-		i = GetThreadWork ();
-		if (i == -1)
-			break;
 
 		patch = patches + i;
 
@@ -735,33 +959,74 @@ void MakeScales (int threadnum)
 			
 			// skys don't care about the interface angle, but everything
 			// else does
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			if (!patch->sky)
 				scale = DotProduct (delta, patch->normal);
 			else
 				scale = 1;
 
 			scale *= -DotProduct (delta, patch2->normal);
+#else
+			if (!patch->sky)
+				scale = DOT_ZYX_D (delta, patch->normal);
+			else
+				scale = 1;
+
+			scale *= -DOT_ZYX_D (delta, patch2->normal);
+#endif
 
 			trans = scale / (dist*dist);
 
 			if (trans < -ON_EPSILON)
 				Error ("transfer < 0");
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			send = trans*patch2->area;
+#else
+			send = (double)trans*patch2->area;
+#endif
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			if (send > 0.4f)
 			{
 				trans = 0.4f / patch2->area;
 				send = 0.4f;
 			}
+#else
+			/* GCC compiled "0.4f / patch2->area" using the double-precision
+			   value of 0.4 as the numerator (the disassembly loaded the
+			   extended-precision form of double 0.4, not float 0.4f),
+			   unlike MSVC, which divides the float constant. For a
+			   patch2->area of 1728 that gave trans=3972B9D6 instead of
+			   3972B9D7, which flipped (unsigned short)(trans*area*16384)
+			   from 8192 to 8191 and changed the transfers hash. Going
+			   through a volatile float forces the float value to be used. */
+			{
+				volatile float k04 = 0.4f;
+				if (send > k04)
+				{
+					trans = k04 / patch2->area;
+					send = k04;
+				}
+			}
+#endif
 			total += send;
 
 
 			// scale to 16 bit
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			trans = trans * area * INVERSE_TRANSFER_SCALE;
 			if (trans >= 0x10000)
 				trans = 0xffff;
 			if (!trans)
 				continue;
 			all_transfers->transfer = (unsigned short)trans;
+#else
+			trans16 = (double)trans * area * INVERSE_TRANSFER_SCALE;
+			if (trans16 >= 0x10000)
+				trans16 = 0xffff;
+			if (!trans16)
+				continue;
+			all_transfers->transfer = (unsigned short)trans16;
+#endif
 			all_transfers->patch = j;
 			all_transfers++;
 			patch->numtransfers++;
@@ -961,17 +1226,20 @@ void GatherLight (int threadnum)
 	patch_t		*patch;
 	vec3_t		sum, v;
 
-	while (1)
+	// while (1)
+	// {
+	// 	i = GetThreadWork ();
+	// 	if (i == -1)
+	// 		break;
+	j = threadnum;
 	{
-		j = GetThreadWork ();
-		if (j == -1)
-			break;
 
 		patch = &patches[j];
 
 		trans = patch->transfers;
 		num = patch->numtransfers;
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		VectorFill( sum, 0 )
 
 		for (k=0 ; k<num ; k++, trans++)
@@ -981,6 +1249,25 @@ void GatherLight (int threadnum)
 		}
 
 		VectorCopy( sum, addlight[j] );
+#else
+		{
+			double s0 = 0, s1 = 0, s2 = 0;
+			float v0, v1;
+
+			for (k=0 ; k<num ; k++, trans++)
+			{
+				v0 = (float)((double)trans->transfer * emitlight[trans->patch][0]);
+				v1 = (float)((double)trans->transfer * emitlight[trans->patch][1]);
+				s0 += v0;
+				s1 += v1;
+				s2 += (double)trans->transfer * emitlight[trans->patch][2];
+			}
+
+			addlight[j][0] = (float)s0;
+			addlight[j][1] = (float)s1;
+			addlight[j][2] = (float)s2;
+		}
+#endif
 	}
 }
 
@@ -1000,7 +1287,9 @@ void BounceLight (void)
 
 	for (i=0 ; i<numbounce ; i++)
 	{
-		RunThreadsOn (num_patches, true, GatherLight);
+		int j;
+		// RunThreadsOn (num_patches, true, GatherLight);
+		for (j = 0; j < num_patches; j++) GatherLight(j);
 		CollectLight( added );
 
 		qprintf ("\tBounce #%i added RGB(%.0f, %.0f, %.0f)\n", i+1, added[0], added[1], added[2] );
@@ -1172,10 +1461,12 @@ void MakeAllScales (void)
 	  || !IsIncremental(incrementfile)
 	  || (unsigned)readtransfers(transferfile, num_patches) != num_patches )
 	{
+		int i;
 		// determine visibility between patches
 		BuildVisMatrix ();
 
-		RunThreadsOn (num_patches, true, MakeScales);
+		// RunThreadsOn (num_patches, true, MakeScales);
+		for (i = 0; i < num_patches; i++) MakeScales(i);
 		if ( incremental )
 			writetransfers(transferfile, num_patches);
 		else
@@ -1199,15 +1490,19 @@ void RadWorld (void)
 	int	i;
 
 	MakeBackplanes ();
+	HASH_ARRAY(backplanes, numplanes);
 	MakeParents (0, -1);
+	HASH_ARRAY(nodeparents, numnodes);
 	MakeTnodes (&dmodels[0]);
 
 	// turn each face into a single patch
 	MakePatches ();
+	hash_patches(false);
 	PairEdges ();
 
 	// subdivide patches to a maximum dimension
 	SubdividePatches ();
+	hash_patches(false);
 
 	do
 	{
@@ -1215,7 +1510,10 @@ void RadWorld (void)
 		CreateDirectLights ();
 
 		// build initial facelights
-		RunThreadsOnIndividual (numfaces, true, BuildFacelights);
+		// RunThreadsOnIndividual (numfaces, true, BuildFacelights);
+		for (i = 0; i < numfaces; i++) BuildFacelights(i);
+		hash_facelights(false);
+		hash_patches(false);
 
 		// free up the direct lights now that we have facelights
 		DeleteDirectLights ();
@@ -1226,22 +1524,83 @@ void RadWorld (void)
 	{
 		// build transfer lists
 		MakeAllScales ();
+		hash_patches(false);
 
 		// invert the transfers for gather vs scatter
-		RunThreadsOnIndividual (num_patches, true, SwapTransfersTask);
+		// RunThreadsOnIndividual (num_patches, true, SwapTransfersTask);
+		for (i = 0; i < num_patches; i++) SwapTransfersTask(i);
+		hash_patches(false);
 
 		// spread light around
 		BounceLight ();
+		hash_patches(false);
 
 		for( i=0; i < num_patches; i++ )
 			if ( !VectorCompare( patches[i].directlight, vec3_origin ) )
 				VectorSubtract( patches[i].totallight, patches[i].directlight, patches[i].totallight );
+		hash_patches(false);
 	}
 
 	// blend bounced light into direct light and save
 	PrecompLightmapOffsets();
+	hash_dfaces(false);
 
-	RunThreadsOnIndividual (numfaces, true, FinalLightFace);
+	// RunThreadsOnIndividual (numfaces, true, FinalLightFace);
+	for (i = 0; i < numfaces; i++) FinalLightFace(i);
+	hash_lightdata(false);
+}
+
+void hash_entities() {
+    int         ent_i;
+    epair_t     *ep;
+    unsigned int hash = 2166136261u;
+
+    printf("=== entities (count: %d) ===\n", num_entities);
+
+    for (ent_i = 0; ent_i < num_entities; ent_i++)
+    {
+        entity_t *e = &entities[ent_i];
+
+        // printf("entity[%d] {\n", ent_i);
+        // printf("  origin = (%f, %f, %f)\n", e->origin[0], e->origin[1], e->origin[2]);
+        // printf("  firstbrush = %d\n", e->firstbrush);
+        // printf("  numbrushes = %d\n", e->numbrushes);
+
+        /* hash origin */
+        {
+            unsigned char *b = (unsigned char *)e->origin;
+            int i;
+            for (i = 0; i < sizeof(e->origin); i++) { hash ^= b[i]; hash *= 16777619u; }
+        }
+        /* hash firstbrush / numbrushes */
+        {
+            unsigned char *b;
+            int i;
+            b = (unsigned char *)&e->firstbrush;
+            for (i = 0; i < sizeof(int); i++) { hash ^= b[i]; hash *= 16777619u; }
+            b = (unsigned char *)&e->numbrushes;
+            for (i = 0; i < sizeof(int); i++) { hash ^= b[i]; hash *= 16777619u; }
+        }
+
+        /* walk epairs linked list -- hash/print key+value strings, NOT pointers */
+        // printf("  epairs {\n");
+        for (ep = e->epairs; ep != NULL; ep = ep->next)
+        {
+            const char *k = ep->key ? ep->key : "";
+            const char *v = ep->value ? ep->value : "";
+            const unsigned char *b;
+
+            // printf("    \"%s\" = \"%s\"\n", k, v);
+
+            for (b = (const unsigned char *)k; *b; b++) { hash ^= *b; hash *= 16777619u; }
+            hash ^= 0; hash *= 16777619u; /* separator */
+            for (b = (const unsigned char *)v; *b; b++) { hash ^= *b; hash *= 16777619u; }
+        }
+        // printf("  }\n");
+        // printf("}\n");
+    }
+
+    printf("entities hash: 0x%08X\n", hash);
 }
 
 
@@ -1538,6 +1897,7 @@ int main (int argc, char **argv)
 
 	LoadBSPFile (source);
 	ParseEntities ();
+	hash_entities();
 
 	if (!visdatasize)
 	{

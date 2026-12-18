@@ -475,6 +475,34 @@ SaveIncremental(char *filename)
 	return size;
 }
 
+static unsigned int fnv1a_bytes(const void *data, size_t len, unsigned int hash)
+{
+    const unsigned char *bytes = (const unsigned char *)data;
+    size_t i;
+    for (i = 0; i < len; i++)
+    {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static void hash_vismatrix(size_t size, int verbose)
+{
+    unsigned int hash = 2166136261u;
+    size_t i, n;
+
+    for (i = 0; i < size; i += 4096)
+    {
+        n = size - i < 4096 ? size - i : 4096;
+        hash = fnv1a_bytes(vismatrix + i, n, hash);
+        if (verbose)
+            printf("  vis[%lu] running hash 0x%08X\n", (unsigned long)i, hash);
+    }
+
+    printf("vismatrix bytes: %lu, hash: 0x%08X\n", (unsigned long)size, hash);
+}
+
 /*
 ==============
 BuildVisMatrix
@@ -519,6 +547,7 @@ void BuildVisMatrix (void)
 	}
 	// Get rid of any old _bogus_ r1 files; we never read them!
 	unlink(vismatfile);
+	hash_vismatrix(c, false);
 }
 
 void FreeVisMatrix (void)

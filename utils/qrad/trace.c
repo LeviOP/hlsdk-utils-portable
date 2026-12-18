@@ -64,6 +64,22 @@ void MakeTnode (int nodenum)
 			
 }
 
+static unsigned int fnv1a_bytes(const void *data, unsigned len)
+{
+	unsigned int hash = 2166136261u;
+	const unsigned char *bytes = (const unsigned char *)data;
+	unsigned i;
+	for (i = 0; i < len; i++)
+	{
+		hash ^= bytes[i];
+		hash *= 16777619u;
+	}
+	return hash;
+}
+
+#define HASH_ARRAY(arr, count) \
+	printf("%s count: %d, hash: 0x%08X\n", #arr, (int)(count), \
+			fnv1a_bytes((arr), (size_t)(count) * sizeof((arr)[0])))
 
 /*
 =============
@@ -80,6 +96,7 @@ void MakeTnodes (dmodel_t *bm)
 	tnode_p = tnodes;
 
 	MakeTnode (0);
+	HASH_ARRAY(tnodes, numnodes);
 }
 
 

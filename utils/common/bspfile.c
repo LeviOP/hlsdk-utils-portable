@@ -347,6 +347,7 @@ int CopyLump (int lump, void *dest, int size)
 	return length / size;
 }
 
+#define HASH_INT(x) printf("%s hash: 0x%08X\n", #x, x)
 /*
 =============
 LoadBSPFile
@@ -393,20 +394,35 @@ void	LoadBSPFile (char *filename)
 	SwapBSPFile (false);
 
 	dmodels_checksum = FastChecksum( dmodels, nummodels*sizeof(dmodels[0]) );
+	HASH_INT(dmodels_checksum);
     dvertexes_checksum = FastChecksum( dvertexes, numvertexes*sizeof(dvertexes[0]) );
+	HASH_INT(dvertexes_checksum);
 	dplanes_checksum = FastChecksum( dplanes, numplanes*sizeof(dplanes[0]) );
+	HASH_INT(dplanes_checksum);
 	dleafs_checksum = FastChecksum( dleafs, numleafs*sizeof(dleafs[0]) );
+	HASH_INT(dleafs_checksum);
 	dnodes_checksum = FastChecksum( dnodes, numnodes*sizeof(dnodes[0]) );
+	HASH_INT(dnodes_checksum);
 	texinfo_checksum = FastChecksum( texinfo, numtexinfo*sizeof(texinfo[0]) );
+	HASH_INT(texinfo_checksum);
 	dclipnodes_checksum = FastChecksum( dclipnodes, numclipnodes*sizeof(dclipnodes[0]) );
+	HASH_INT(dclipnodes_checksum);
 	dfaces_checksum = FastChecksum( dfaces, numfaces*sizeof(dfaces[0]) );
+	HASH_INT(dfaces_checksum);
 	dmarksurfaces_checksum = FastChecksum( dmarksurfaces, nummarksurfaces*sizeof(dmarksurfaces[0]) );
+	HASH_INT(dmarksurfaces_checksum);
 	dsurfedges_checksum = FastChecksum( dsurfedges, numsurfedges*sizeof(dsurfedges[0]) );
+	HASH_INT(dsurfedges_checksum);
 	dedges_checksum = FastChecksum( dedges, numedges*sizeof(dedges[0]) );
+	HASH_INT(dedges_checksum);
 	dtexdata_checksum = FastChecksum( dtexdata, numedges*sizeof(dtexdata[0]) );
+	HASH_INT(dtexdata_checksum);
 	dvisdata_checksum = FastChecksum( dvisdata, visdatasize*sizeof(dvisdata[0]) );
+	HASH_INT(dvisdata_checksum);
 	dlightdata_checksum = FastChecksum( dlightdata, lightdatasize*sizeof(dlightdata[0]) );
+	HASH_INT(dlightdata_checksum);
 	dentdata_checksum = FastChecksum( dentdata, entdatasize*sizeof(dentdata[0]) );
+	HASH_INT(dentdata_checksum);
 
 }
 
