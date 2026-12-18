@@ -97,7 +97,11 @@ void _VectorScale (vec3_t v, vec_t scale, vec3_t out)
 	out[2] = v[2] * scale;
 }
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 vec_t VectorNormalize (vec3_t v)
+#else
+double VectorNormalize (vec3_t v)
+#endif
 {
 	int		i;
 	double	length;

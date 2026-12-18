@@ -691,11 +691,23 @@ void MakeScales (int threadnum)
 	int		i;
 	unsigned j;
 	vec3_t	delta;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	vec_t	dist, scale;
+#else
+	double	dist, scale;
+#endif
 	int		count;
 	float	trans;
+#if !(defined(_MSC_VER) && _MSC_VER <= 1200)
+	double trans16;
+#endif
 	patch_t		*patch, *patch2;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	float		total, send;
+#else
+	float		total;
+	double		send;
+#endif
 	dplane_t	plane;
 	vec3_t		origin;
 	vec_t		area;
@@ -735,33 +747,74 @@ void MakeScales (int threadnum)
 			
 			// skys don't care about the interface angle, but everything
 			// else does
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			if (!patch->sky)
 				scale = DotProduct (delta, patch->normal);
 			else
 				scale = 1;
 
 			scale *= -DotProduct (delta, patch2->normal);
+#else
+			if (!patch->sky)
+				scale = DOT_ZYX_D (delta, patch->normal);
+			else
+				scale = 1;
+
+			scale *= -DOT_ZYX_D (delta, patch2->normal);
+#endif
 
 			trans = scale / (dist*dist);
 
 			if (trans < -ON_EPSILON)
 				Error ("transfer < 0");
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			send = trans*patch2->area;
+#else
+			send = (double)trans*patch2->area;
+#endif
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			if (send > 0.4f)
 			{
 				trans = 0.4f / patch2->area;
 				send = 0.4f;
 			}
+#else
+			/* GCC compiled "0.4f / patch2->area" using the double-precision
+			   value of 0.4 as the numerator (the disassembly loaded the
+			   extended-precision form of double 0.4, not float 0.4f),
+			   unlike MSVC, which divides the float constant. For a
+			   patch2->area of 1728 that gave trans=3972B9D6 instead of
+			   3972B9D7, which flipped (unsigned short)(trans*area*16384)
+			   from 8192 to 8191 and changed the transfers hash. Going
+			   through a volatile float forces the float value to be used. */
+			{
+				volatile float k04 = 0.4f;
+				if (send > k04)
+				{
+					trans = k04 / patch2->area;
+					send = k04;
+				}
+			}
+#endif
 			total += send;
 
 
 			// scale to 16 bit
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			trans = trans * area * INVERSE_TRANSFER_SCALE;
 			if (trans >= 0x10000)
 				trans = 0xffff;
 			if (!trans)
 				continue;
 			all_transfers->transfer = (unsigned short)trans;
+#else
+			trans16 = (double)trans * area * INVERSE_TRANSFER_SCALE;
+			if (trans16 >= 0x10000)
+				trans16 = 0xffff;
+			if (!trans16)
+				continue;
+			all_transfers->transfer = (unsigned short)trans16;
+#endif
 			all_transfers->patch = j;
 			all_transfers++;
 			patch->numtransfers++;
@@ -972,6 +1025,7 @@ void GatherLight (int threadnum)
 		trans = patch->transfers;
 		num = patch->numtransfers;
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		VectorFill( sum, 0 )
 
 		for (k=0 ; k<num ; k++, trans++)
@@ -981,6 +1035,25 @@ void GatherLight (int threadnum)
 		}
 
 		VectorCopy( sum, addlight[j] );
+#else
+		{
+			double s0 = 0, s1 = 0, s2 = 0;
+			float v0, v1;
+
+			for (k=0 ; k<num ; k++, trans++)
+			{
+				v0 = (float)((double)trans->transfer * emitlight[trans->patch][0]);
+				v1 = (float)((double)trans->transfer * emitlight[trans->patch][1]);
+				s0 += v0;
+				s1 += v1;
+				s2 += (double)trans->transfer * emitlight[trans->patch][2];
+			}
+
+			addlight[j][0] = (float)s0;
+			addlight[j][1] = (float)s1;
+			addlight[j][2] = (float)s2;
+		}
+#endif
 	}
 }
 

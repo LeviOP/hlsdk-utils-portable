@@ -16,8 +16,8 @@ SRCS := \
 OBJS := $(SRCS:.c=.o)
 
 CPPFLAGS := -I../common -DNDEBUG
-CFLAGS   := -std=gnu89 -O3 -g -Wno-implicit-int -Wno-return-type -MMD -MP -ffloat-store -m32 -mfpmath=387 -march=pentium
-LDFLAGS  := -m32
+CFLAGS   := -std=gnu89 -O3 -g -Wno-implicit-int -Wno-return-type -MMD -MP -m32 -mfpmath=387 -march=pentium -mpc64 -fexcess-precision=standard
+LDFLAGS  := -m32 -mpc64
 LDLIBS   := -lm -lpthread
 
 all: $(TARGET)
