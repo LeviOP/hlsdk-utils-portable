@@ -44,13 +44,27 @@ extern vec3_t vec3_origin;
 
 int VectorCompare (vec3_t v1, vec3_t v2);
 
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 #define DotProduct(x,y) ((x)[0]*(y)[0]+(x)[1]*(y)[1]+(x)[2]*(y)[2])
+#else
+#define DotProduct(x,y) ((double)(x)[0]*(y)[0]+(double)(x)[1]*(y)[1]+(double)(x)[2]*(y)[2])
+#endif
 #define VectorFill(a,b) { (a)[0]=(b); (a)[1]=(b); (a)[2]=(b);}
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 #define VectorAvg(a) ( ( (a)[0] + (a)[1] + (a)[2] ) / 3 )
+#else
+#define VectorAvg(a) ( ( (double)(a)[0] + (a)[1] + (a)[2] ) / 3 )
+#endif
 #define VectorSubtract(a,b,c) {(c)[0]=(a)[0]-(b)[0];(c)[1]=(a)[1]-(b)[1];(c)[2]=(a)[2]-(b)[2];}
 #define VectorAdd(a,b,c) {(c)[0]=(a)[0]+(b)[0];(c)[1]=(a)[1]+(b)[1];(c)[2]=(a)[2]+(b)[2];}
 #define VectorCopy(a,b) {(b)[0]=(a)[0];(b)[1]=(a)[1];(b)[2]=(a)[2];}
 #define VectorScale(a,b,c) {(c)[0]=(b)*(a)[0];(c)[1]=(b)*(a)[1];(c)[2]=(b)*(a)[2];}
+
+#if !(defined(_MSC_VER) && _MSC_VER <= 1200)
+#define DOT_ZYX(a,b) ((double)(a)[2]*(b)[2] + (double)(a)[1]*(b)[1] + (double)(a)[0]*(b)[0])
+#define DOT_ZXY(a,b) ((double)(a)[2]*(b)[2] + (double)(a)[0]*(b)[0] + (double)(a)[1]*(b)[1])
+#define SCALE3(v,s,o) ((o)[0]=(v)[0]*(s), (o)[1]=(v)[1]*(s), (o)[2]=(v)[2]*(s))
+#endif
 
 vec_t Q_rint (vec_t in);
 vec_t _DotProduct (vec3_t v1, vec3_t v2);

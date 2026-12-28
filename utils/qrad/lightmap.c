@@ -299,7 +299,7 @@ void TriEdge_r (triangulation_t *trian, triedge_t *e)
 #if defined(_MSC_VER) && _MSC_VER <= 1200
 		ang = DotProduct (v1, v2);
 #else
-		ang = DOT_ZYX_D (v1, v2);
+		ang = DOT_ZYX (v1, v2);
 #endif
 		if (ang < best)
 		{
@@ -440,10 +440,18 @@ void LerpTriangle (triangulation_t *trian, triangle_t *t, vec3_t point, vec3_t r
 	VectorCopy( base, result );
 	if ( fabs(x2) >= ON_EPSILON )
 		for( i=0; i<3; i++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			result[i] += x*d2[i]/x2;
+#else
+			result[i] += (double)x*d2[i]/x2;
+#endif
 	if ( fabs(y1) >= ON_EPSILON )
 		for( i=0; i<3; i++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			result[i] += y*d1[i]/y1;
+#else
+			result[i] += (double)y*d1[i]/y1;
+#endif
 #endif
 
 }
@@ -545,11 +553,14 @@ void SampleTriangulation (vec3_t point, triangulation_t *trian, triangle_t **las
 	
 		VectorSubtract (p1->origin, p0->origin, v1);
 		VectorNormalize (v1);
-		VectorSubtract (point, p0->origin, v2);
 #if defined(_MSC_VER) && _MSC_VER <= 1200
+		VectorSubtract (point, p0->origin, v2);
 		d = DotProduct (v2, v1);
 #else
-		d = DOT_ZYX_D (v2, v1);
+		v2[0] = (double)point[0] - p0->origin[0];
+		v2[1] = (double)point[1] - p0->origin[1];
+		v2[2] = (double)point[2] - p0->origin[2];
+		d = DOT_ZYX (v2, v1);
 #endif
 		if (d < 0)
 			continue;
@@ -560,7 +571,11 @@ void SampleTriangulation (vec3_t point, triangulation_t *trian, triangle_t **las
 			continue;
 
 		for( i=0; i<3; i++ )
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			result[i] = p0->totallight[i] + d * (p1->totallight[i] - p0->totallight[i]);
+#else
+			result[i] = p0->totallight[i] + d * ((double)p1->totallight[i] - p0->totallight[i]);
+#endif
 
 		return;
 	}
@@ -659,10 +674,17 @@ void CalcFaceExtents (lightinfo_t *l)
 		
 		for (j=0 ; j<2 ; j++)
 		{
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			val = v->point[0] * tex->vecs[j][0] + 
 				v->point[1] * tex->vecs[j][1] +
 				v->point[2] * tex->vecs[j][2] +
 				tex->vecs[j][3];
+#else
+			val = (double)v->point[0] * tex->vecs[j][0] +
+				(double)v->point[1] * tex->vecs[j][1] +
+				(double)v->point[2] * tex->vecs[j][2] +
+				tex->vecs[j][3];
+#endif
 			if (val < mins[j])
 				mins[j] = val;
 			if (val > maxs[j])
@@ -714,12 +736,21 @@ void CalcFaceVectors (lightinfo_t *l)
 
 // calculate a normal to the texture axis.  points can be moved along this
 // without changing their S/T
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	texnormal[0] = tex->vecs[1][1]*tex->vecs[0][2]
 		- tex->vecs[1][2]*tex->vecs[0][1];
 	texnormal[1] = tex->vecs[1][2]*tex->vecs[0][0]
 		- tex->vecs[1][0]*tex->vecs[0][2];
 	texnormal[2] = tex->vecs[1][0]*tex->vecs[0][1]
 		- tex->vecs[1][1]*tex->vecs[0][0];
+#else
+	texnormal[0] = (double)tex->vecs[1][1]*tex->vecs[0][2]
+		- (double)tex->vecs[1][2]*tex->vecs[0][1];
+	texnormal[1] = (double)tex->vecs[1][2]*tex->vecs[0][0]
+		- (double)tex->vecs[1][0]*tex->vecs[0][2];
+	texnormal[2] = (double)tex->vecs[1][0]*tex->vecs[0][1]
+		- (double)tex->vecs[1][1]*tex->vecs[0][0];
+#endif
 	VectorNormalize (texnormal);
 
 // flip it towards plane normal
@@ -746,23 +777,31 @@ void CalcFaceVectors (lightinfo_t *l)
 #if defined(_MSC_VER) && _MSC_VER <= 1200
 		dist = DotProduct (l->worldtotex[i], l->facenormal);
 #else
-		dist = DOT_ZYX_D (l->worldtotex[i], l->facenormal);
+		dist = DOT_ZYX (l->worldtotex[i], l->facenormal);
 #endif
 		dist *= distscale;
 		VectorMA (l->worldtotex[i], -dist, texnormal, l->textoworld[i]);
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		VectorScale (l->textoworld[i], (1/len)*(1/len), l->textoworld[i]);
+#else
+		VectorScale (l->textoworld[i], (1/(double)len)*(1/(double)len), l->textoworld[i]);
+#endif
 	}
 
 
 // calculate texorg on the texture plane
 	for (i=0 ; i<3 ; i++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		l->texorg[i] = -tex->vecs[0][3]* l->textoworld[0][i] - tex->vecs[1][3] * l->textoworld[1][i];
+#else
+		l->texorg[i] = -(double)tex->vecs[0][3]* l->textoworld[0][i] - (double)tex->vecs[1][3] * l->textoworld[1][i];
+#endif
 
 // project back to the face plane
 #if defined(_MSC_VER) && _MSC_VER <= 1200
 	dist = DotProduct (l->texorg, l->facenormal) - l->facedist - 1;
 #else
-	dist = DOT_ZYX_D (l->texorg, l->facenormal) - l->facedist - 1;
+	dist = DOT_ZYX (l->texorg, l->facenormal) - l->facedist - 1;
 #endif
 	dist *= distscale;
 	VectorMA (l->texorg, -dist, texnormal, l->texorg);
@@ -795,7 +834,7 @@ void CalcPoints (lightinfo_t *l)
 #if defined(_MSC_VER) && _MSC_VER <= 1200
 		l->facemid[j] = l->texorg[j] + l->textoworld[0][j]*mids + l->textoworld[1][j]*midt;
 #else
-		l->facemid[j] = l->textoworld[0][j]*mids + l->textoworld[1][j]*midt + l->texorg[j];
+		l->facemid[j] = (double)l->textoworld[0][j]*mids + (double)l->textoworld[1][j]*midt + l->texorg[j];
 #endif
 
 	h = l->texsize[1]+1;
@@ -828,8 +867,8 @@ void CalcPoints (lightinfo_t *l)
 					surf[j] = l->texorg[j] + l->textoworld[0][j]*us
 					+ l->textoworld[1][j]*ut;
 #else
-					surf[j] = l->textoworld[0][j]*us
-					+ l->textoworld[1][j]*ut + l->texorg[j];
+					surf[j] = (double)l->textoworld[0][j]*us
+					+ (double)l->textoworld[1][j]*ut + l->texorg[j];
 #endif
 				VectorAdd (surf, origin, surf);
 
@@ -1064,8 +1103,8 @@ void CreateDirectLights (void)
 			dl->stopdot2 = (float)cos(dl->stopdot2/180*Q_PI);
 			dl->stopdot = (float)cos(dl->stopdot/180*Q_PI);
 #else
-			dl->stopdot2 = (float)cos(dl->stopdot2*(float)(1.0f/180)*Q_PI);
-			dl->stopdot = (float)cos(dl->stopdot*(float)(1.0f/180)*Q_PI);
+			dl->stopdot2 = (float)cos((double)dl->stopdot2*(float)(1.0f/180)*Q_PI);
+			dl->stopdot = (float)cos((double)dl->stopdot*(float)(1.0f/180)*Q_PI);
 #endif
 
 			if (target[0])
@@ -1111,8 +1150,8 @@ void CreateDirectLights (void)
 					dl->normal[1] = (float)sin (angle/180*Q_PI);
 #else
 					dl->normal[2] = 0;
-					dl->normal[0] = (float)cos (angle*(float)(1.0f/180)*Q_PI);
-					dl->normal[1] = (float)sin (angle*(float)(1.0f/180)*Q_PI);
+					dl->normal[0] = (float)cos ((double)angle*(float)(1.0f/180)*Q_PI);
+					dl->normal[1] = (float)sin ((double)angle*(float)(1.0f/180)*Q_PI);
 #endif
 				}
 
@@ -1129,9 +1168,9 @@ void CreateDirectLights (void)
 				dl->normal[0] *= (float)cos(angle/180*Q_PI);
 				dl->normal[1] *= (float)cos(angle/180*Q_PI);
 #else
-				dl->normal[2] = sin(angle*(float)(1.0f/180)*Q_PI);
-				dl->normal[0] *= cos(angle*(float)(1.0f/180)*Q_PI);
-				dl->normal[1] *= cos(angle*(float)(1.0f/180)*Q_PI);
+				dl->normal[2] = sin((double)angle*(float)(1.0f/180)*Q_PI);
+				dl->normal[0] *= cos((double)angle*(float)(1.0f/180)*Q_PI);
+				dl->normal[1] *= cos((double)angle*(float)(1.0f/180)*Q_PI);
 #endif
 			}
 			if (FloatForKey( e, "_sky" ) || !strcmp(name, "light_environment")) 
@@ -1253,7 +1292,7 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 #else
 					delta[0] = (float)(l->normal[0] * -10000) + pos[0];
 					delta[1] = (float)(l->normal[1] * -10000) + pos[1];
-					delta[2] = l->normal[2] * -10000 + pos[2];
+					delta[2] = (double)l->normal[2] * -10000 + pos[2];
 #endif
 					if (TestLine_r (0, pos, delta) != CONTENTS_SKY)
 						continue;	// occluded
@@ -1282,10 +1321,11 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 					switch (l->type)
 					{
 						case emit_point:
-							ratio = dot / (dist * dist);
 #if defined(_MSC_VER) && _MSC_VER <= 1200
+							ratio = dot / (dist * dist);
 							VectorScale(l->intensity, ratio, add);
 #else
+							ratio = dot / ((double)dist * dist);
 							SCALE3(l->intensity, ratio, add);
 #endif
 							break;
@@ -1298,10 +1338,11 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 #endif
 							if (dot2 <= ON_EPSILON/10)
 								continue; // behind light surface
-							ratio = dot * dot2 / (dist * dist);
 #if defined(_MSC_VER) && _MSC_VER <= 1200
+							ratio = dot * dot2 / (dist * dist);
 							VectorScale(l->intensity, ratio, add);
 #else
+							ratio = dot * dot2 / ((double)dist * dist);
 							SCALE3(l->intensity, ratio, add);
 #endif
 							break;
@@ -1314,12 +1355,17 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 #endif
 							if (dot2 <= l->stopdot2)
 								continue; // outside light cone
-							ratio = dot * dot2 / (dist * dist);
-							if (dot2 <= l->stopdot)
-								ratio *= (dot2 - l->stopdot2) / (l->stopdot - l->stopdot2);
 #if defined(_MSC_VER) && _MSC_VER <= 1200
+							ratio = dot * dot2 / (dist * dist);
+#else
+							ratio = dot * dot2 / ((double)dist * dist);
+#endif
+							if (dot2 <= l->stopdot)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
+								ratio *= (dot2 - l->stopdot2) / (l->stopdot - l->stopdot2);
 							VectorScale(l->intensity, ratio, add);
 #else
+								ratio *= (dot2 - l->stopdot2) / ((double)l->stopdot - l->stopdot2);
 							SCALE3(l->intensity, ratio, add);
 #endif
 							break;
@@ -1389,7 +1435,7 @@ void GatherSampleLight (vec3_t pos, byte *pvs, vec3_t normal, vec3_t *sample, by
 			VectorScale(sky_intensity, dot, add);
 			VectorAdd(total, add, total);
 #else
-			total[0] += sky_intensity[0] * dot;
+			total[0] += (double)sky_intensity[0] * dot;
 			total[1] += (float)(sky_intensity[1] * dot);
 			total[2] += (float)(sky_intensity[2] * dot);
 #endif
@@ -1441,10 +1487,17 @@ void AddSampleToPatch (sample_t *s, int facenum)
 		WindingBounds (patch->winding, mins, maxs);
 		for (i=0 ; i<3 ; i++)
 		{
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 			if (mins[i] > s->pos[i] + 16)
 				goto nextpatch;
 			if (maxs[i] < s->pos[i] - 16)
 				goto nextpatch;
+#else
+			if (mins[i] > (double)s->pos[i] + 16)
+				goto nextpatch;
+			if (maxs[i] < (double)s->pos[i] - 16)
+				goto nextpatch;
+#endif
 		}
 
 		// add the sample to the patch
@@ -1569,7 +1622,7 @@ GetPhongNormal( int facenum, vec3_t spot, vec3_t phongnormal )
 				d2x = DOT_ZYX( vsp, v2x );
 				d1x = DOT_ZYX( vsp, v1x );
 				aax = DOT_ZYX( v1x, v1x );
-				a1 = (d1x * bb - d2x * ab) / (aax * bb - (double)ab * ab);
+				a1 = (d1x * bb - (double)d2x * ab) / (aax * bb - (double)ab * ab);
 				a2 = (d2x - (double)a1 * ab) / bb;
 
 				if ( a1 >= 0.0 && a2 >= 0.0)
@@ -1795,7 +1848,7 @@ void BuildFacelights (int facenum)
 				VectorAdd( patch->totallight, v, patch->totallight );
 				VectorAdd( patch->directlight, v, patch->directlight );
 #else
-				double scale = 1.0f/patch->samples;
+				double scale = (double)1.0f/patch->samples;
 				double vz = patch->samplelight[2] * scale;
 				v[0] = patch->samplelight[0] * scale;
 				v[1] = patch->samplelight[1] * scale;
@@ -1999,7 +2052,11 @@ void FinalLightFace (int facenum)
 				max = max > lb[2] ? max : lb[2];
 
 				for( i=0; i<3; i++ )
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					lb[i] = ( lb[i] * maxlight ) / max;
+#else
+					lb[i] = ( (double)lb[i] * maxlight ) / max;
+#endif
 			}
 
 			// gamma adjust
