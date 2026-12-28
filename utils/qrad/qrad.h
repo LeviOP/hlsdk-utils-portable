@@ -25,13 +25,6 @@ static unsigned int fnv1a_bytes_array(const void *data, unsigned len)
 	printf("%s count: %d, hash: 0x%08X\n", #arr, (int)(count), \
 			fnv1a_bytes_array((arr), (size_t)(count) * sizeof((arr)[0])))
 
-#if !(defined(_MSC_VER) && _MSC_VER <= 1200)
-#define DOT_ZYX(a,b) (((a)[2]*(b)[2] + (a)[1]*(b)[1]) + (a)[0]*(b)[0])
-#define DOT_ZXY(a,b) (((a)[2]*(b)[2] + (a)[0]*(b)[0]) + (a)[1]*(b)[1])
-#define DOT_ZYX_D(a,b) ((double)(a)[2]*(b)[2] + (double)(a)[1]*(b)[1] + (double)(a)[0]*(b)[0])
-#define SCALE3(v,s,o) ((o)[0]=(v)[0]*(s), (o)[1]=(v)[1]*(s), (o)[2]=(v)[2]*(s))
-#endif
-
 void hash_facelights(int verbose);
 void hash_dfaces(int verbose);
 void hash_lightdata(int verbose);

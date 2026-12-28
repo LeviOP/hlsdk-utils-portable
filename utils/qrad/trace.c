@@ -167,8 +167,13 @@ int TestLine_r (int node, vec3_t start, vec3_t stop)
 		back = stop[2] - tnode->dist;
 		break;
 	default:
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		front = (start[0]*tnode->normal[0] + start[1]*tnode->normal[1] + start[2]*tnode->normal[2]) - tnode->dist;
 		back = (stop[0]*tnode->normal[0] + stop[1]*tnode->normal[1] + stop[2]*tnode->normal[2]) - tnode->dist;
+#else
+		front = ((double)start[0]*tnode->normal[0] + (double)start[1]*tnode->normal[1] + (double)start[2]*tnode->normal[2]) - tnode->dist;
+		back = ((double)stop[0]*tnode->normal[0] + (double)stop[1]*tnode->normal[1] + (double)stop[2]*tnode->normal[2]) - tnode->dist;
+#endif
 		break;
 	}
 
@@ -180,11 +185,19 @@ int TestLine_r (int node, vec3_t start, vec3_t stop)
 
 	side = front < 0;
 	
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	frac = front / (front-back);
 
 	mid[0] = start[0] + (stop[0] - start[0])*frac;
 	mid[1] = start[1] + (stop[1] - start[1])*frac;
 	mid[2] = start[2] + (stop[2] - start[2])*frac;
+#else
+	frac = front / ((double)front-back);
+
+	mid[0] = start[0] + ((double)stop[0] - start[0])*frac;
+	mid[1] = start[1] + ((double)stop[1] - start[1])*frac;
+	mid[2] = start[2] + ((double)stop[2] - start[2])*frac;
+#endif
 
 	r = TestLine_r (tnode->children[side], start, mid);
 	if (r != CONTENTS_EMPTY)

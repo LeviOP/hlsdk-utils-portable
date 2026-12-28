@@ -266,8 +266,6 @@ winding_t	*CopyWinding (winding_t *w)
 	return c;
 }
 
-#define DOT_ZXY_D(a,b) ((double)(a)[2]*(b)[2] + (double)(a)[0]*(b)[0] + (double)(a)[1]*(b)[1])
-
 /*
 =============
 ClipWinding
@@ -298,7 +296,7 @@ void	ClipWinding (winding_t *in, vec3_t normal, vec_t dist,
 #if defined(_MSC_VER) && _MSC_VER <= 1200
 		dot = DotProduct (in->p[i], normal);
 #else
-		dot = DOT_ZXY_D (in->p[i], normal);
+		dot = DOT_ZXY (in->p[i], normal);
 #endif
 		dot -= dist;
 		dists[i] = dot;
@@ -364,7 +362,11 @@ void	ClipWinding (winding_t *in, vec3_t normal, vec_t dist,
 	// generate a split point
 		p2 = in->p[(i+1)%in->numpoints];
 		
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		dot = dists[i] / (dists[i]-dists[i+1]);
+#else
+		dot = (double)dists[i] / ((double)dists[i]-dists[i+1]);
+#endif
 		for (j=0 ; j<3 ; j++)
 		{	// avoid round off error when possible
 			if (normal[j] == 1)
@@ -372,7 +374,11 @@ void	ClipWinding (winding_t *in, vec3_t normal, vec_t dist,
 			else if (normal[j] == -1)
 				mid[j] = -dist;
 			else
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 				mid[j] = p1[j] + dot*(p2[j]-p1[j]);
+#else
+				mid[j] = p1[j] + dot*((double)p2[j]-p1[j]);
+#endif
 		}
 			
 		VectorCopy (mid, f->p[f->numpoints]);

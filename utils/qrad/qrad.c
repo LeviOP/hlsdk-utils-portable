@@ -379,7 +379,11 @@ void MakePatchForFace (int fn, winding_t *w)
 				{
 				patch->scale[i] = 0.0;
 				for( j=0; j<3; j++ )
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 					patch->scale[i] += tx->vecs[i][j] * tx->vecs[i][j];
+#else
+					patch->scale[i] += (double)tx->vecs[i][j] * tx->vecs[i][j];
+#endif
 				patch->scale[i] = sqrt( patch->scale[i] );
 				}
 			}
@@ -387,7 +391,11 @@ void MakePatchForFace (int fn, winding_t *w)
 			patch->scale[0] = patch->scale[1] = 1.0;
 
 		patch->area = area;
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		patch->chop = maxchop / (int)((patch->scale[0]+patch->scale[1])/2);
+#else
+		patch->chop = maxchop / (int)(((double)patch->scale[0]+patch->scale[1])/2);
+#endif
 		patch->sky = FALSE;
 
 		patch->winding = w;
@@ -968,11 +976,11 @@ void MakeScales (int threadnum)
 			scale *= -DotProduct (delta, patch2->normal);
 #else
 			if (!patch->sky)
-				scale = DOT_ZYX_D (delta, patch->normal);
+				scale = DOT_ZYX (delta, patch->normal);
 			else
 				scale = 1;
 
-			scale *= -DOT_ZYX_D (delta, patch2->normal);
+			scale *= -DOT_ZYX (delta, patch2->normal);
 #endif
 
 			trans = scale / (dist*dist);
@@ -1053,7 +1061,11 @@ void MakeScales (int threadnum)
 			t2 = transfers;
 			for (j=0 ; j<(unsigned)patch->numtransfers ; j++, t++, t2++)
 			{
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 				t->transfer = (unsigned short)(t2->transfer*total);
+#else
+				t->transfer = (unsigned short)((double)t2->transfer*total);
+#endif
 				t->patch = t2->patch;
 			}
 		}

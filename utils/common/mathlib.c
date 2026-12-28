@@ -27,7 +27,11 @@ double VectorLength(vec3_t v)
 	
 	length = 0;
 	for (i=0 ; i< 3 ; i++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		length += v[i]*v[i];
+#else
+		length += (double)v[i]*v[i];
+#endif
 	length = sqrt (length);		// FIXME
 
 	return length;
@@ -39,7 +43,11 @@ int VectorCompare (vec3_t v1, vec3_t v2)
 	int		i;
 	
 	for (i=0 ; i<3 ; i++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		if (fabs(v1[i]-v2[i]) > EQUAL_EPSILON)
+#else
+		if (fabs((double)v1[i]-v2[i]) > EQUAL_EPSILON)
+#endif
 			return false;
 			
 	return true;
@@ -59,9 +67,15 @@ void VectorMA (vec3_t va, double scale, vec3_t vb, vec3_t vc)
 
 void CrossProduct (vec3_t v1, vec3_t v2, vec3_t cross)
 {
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 	cross[0] = v1[1]*v2[2] - v1[2]*v2[1];
 	cross[1] = v1[2]*v2[0] - v1[0]*v2[2];
 	cross[2] = v1[0]*v2[1] - v1[1]*v2[0];
+#else
+	cross[0] = (double)v1[1]*v2[2] - (double)v1[2]*v2[1];
+	cross[1] = (double)v1[2]*v2[0] - (double)v1[0]*v2[2];
+	cross[2] = (double)v1[0]*v2[1] - (double)v1[1]*v2[0];
+#endif
 }
 
 vec_t _DotProduct (vec3_t v1, vec3_t v2)
@@ -111,7 +125,11 @@ i=1;
 
 	length = 0;
 	for (i=0 ; i< 3 ; i++)
+#if defined(_MSC_VER) && _MSC_VER <= 1200
 		length += v[i]*v[i];
+#else
+		length += (double)v[i]*v[i];
+#endif
 	length = sqrt (length);
 	if (length == 0)
 		return 0;
